@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Message Sender - Live Tester</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+  </style>
+</head>
+<body class="bg-zinc-950 text-zinc-100 min-h-screen flex flex-col items-center justify-center p-4">
+
+  <!-- Main Dashboard Card -->
+  <div class="w-full max-w-2xl bg-zinc-900 border border-zinc-800 rounded-2xl p-6 shadow-2xl">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-800 pb-5">
+      <div>
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 mb-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> Live Test Environment
+        </span>
+        <h1 class="text-xl sm:text-2xl font-bold text-white">📩 Admin Message Sender</h1>
+        <p class="text-sm text-zinc-400 mt-1">
+          Keyboard par <kbd class="px-2 py-0.5 bg-zinc-800 border border-zinc-700 rounded text-xs text-zinc-200">Ctrl + Alt + M</kbd> dabayein ya niche button click karein.
+        </p>
+      </div>
+
+      <button id="trigger-modal-btn"
+        class="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 active:scale-95 transition rounded-xl font-semibold text-sm text-white shadow-lg shadow-blue-600/20 cursor-pointer shrink-0">
+        Open Admin Sender
+      </button>
+    </div>
+
+    <!-- Simulated App State Controls -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 my-5">
+      <div class="bg-zinc-950/70 border border-zinc-800/80 rounded-xl p-4">
+        <div class="text-xs text-zinc-400 uppercase tracking-wider font-semibold mb-2">Current Session (`state.user`)</div>
+        <div class="flex items-center justify-between">
+          <div>
+            <p id="current-user-label" class="font-semibold text-white">@admin_rahul</p>
+            <p id="current-role-label" class="text-xs text-emerald-400">Role: Admin (Authorized)</p>
+          </div>
+          <button id="toggle-login-btn" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition cursor-pointer">
+            Switch / Logout
+          </button>
+        </div>
+      </div>
+
+      <div class="bg-zinc-950/70 border border-zinc-800/80 rounded-xl p-4">
+        <div class="text-xs text-zinc-400 uppercase tracking-wider font-semibold mb-2">Supabase Mock (`sb.from('mailbox')`)</div>
+        <div class="flex items-center justify-between">
+          <div>
+            <p class="font-semibold text-white">Database Connected</p>
+            <p class="text-xs text-zinc-400">Inserts appear live below</p>
+          </div>
+          <span class="px-2.5 py-1 text-xs rounded-lg bg-blue-500/10 text-blue-400 border border-blue-500/20">Ready</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Mailbox Database Preview -->
+    <div>
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-sm font-semibold text-zinc-300">📬 Sent Messages Log (`mailbox` table)</h2>
+        <button id="clear-logs-btn" class="text-xs text-zinc-500 hover:text-zinc-300 cursor-pointer">Clear Logs</button>
+      </div>
+      <div id="mailbox-list" class="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+        <div class="text-center py-6 text-sm text-zinc-500 border border-dashed border-zinc-800 rounded-xl">
+          Abhi tak koi message nahi bheja gaya hai. Upar se test karein!
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* ============================================================
+       1. MOCK ENVIRONMENT (Aapke real app ka `state` aur `sb`)
+       ============================================================ */
+    const sentMessages = [];
+    let sessionMode = "admin"; // "admin" | "normal" | "logged_out"
+
+    window.state = {
+      user: { username: "admin_rahul", is_admin: true }
+    };
+
+    // Mock Supabase Client (`sb`) jo real insert ko simulate karta hai
+    window.sb = {
+      from: (tableName) => ({
+        insert: async (rows) => {
+          // Network delay simulate karein (500ms)
+          await new Promise((res) => setTimeout(res, 500));
+
+          if (tableName !== "mailbox") {
+            return { error: { message: `Table '${tableName}' not found` } };
+          }
+
+          const newMsg = {
+            ...rows[0],
+            id: Math.floor(1000 + Math.random() * 9000),
+            created_at: new Date().toLocaleTimeString()
+          };
+          sentMessages.unshift(newMsg);
+          renderMailbox();
+          return { data: [newMsg], error: null };
+        }
+      })
+    };
+
+    // Demo UI Controls
+    const userLabel = document.getElementById("current-user-label");
+    const roleLabel = document.getElementById("current-role-label");
+    const toggleLoginBtn = document.getElementById("toggle-login-btn");
+    const mailboxList = document.getElementById("mailbox-list");
+
+    toggleLoginBtn.addEventListener("click", () => {
+      if (sessionMode === "admin") {
+        sessionMode = "normal";
+        window.state.user = { username: "guest_user", is_admin: false };
+        userLabel.textContent = "@guest_user";
+        roleLabel.textContent = "Role: Normal User (Blocked)";
+        roleLabel.className = "text-xs text-amber-400";
+      } else if (sessionMode === "normal") {
+        sessionMode = "logged_out";
+        window.state.user = null;
+        userLabel.textContent = "Not Logged In";
+        roleLabel.textContent = "state.user = null";
+        roleLabel.className = "text-xs text-rose-400";
+      } else {
+        sessionMode = "admin";
+        window.state.user = { username: "admin_rahul", is_admin: true };
+        userLabel.textContent = "@admin_rahul";
+        roleLabel.textContent = "Role: Admin (Authorized)";
+        roleLabel.className = "text-xs text-emerald-400";
+      }
+    });
+
+    document.getElementById("clear-logs-btn").addEventListener("click", () => {
+      sentMessages.length = 0;
+      renderMailbox();
+    });
+
+    function renderMailbox() {
+      if (sentMessages.length === 0) {
+        mailboxList.innerHTML = `
+          <div class="text-center py-6 text-sm text-zinc-500 border border-dashed border-zinc-800 rounded-xl">
+            Abhi tak koi message nahi bheja gaya hai. Upar se test karein!
+          </div>`;
+        return;
+      }
+
+      mailboxList.innerHTML = sentMessages.map(msg => `
+        <div class="p-3.5 rounded-xl bg-zinc-950 border ${msg.is_warning ? 'border-amber-500/30' : 'border-zinc-800'} flex flex-col gap-1">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-semibold text-blue-400">To: @${msg.to_user} <span class="text-zinc-500 font-normal">(from @${msg.from_user})</span></span>
+            <span class="text-zinc-500">${msg.created_at}</span>
+          </div>
+          <div class="text-sm font-semibold text-white">${msg.title}</div>
+          <div class="text-xs text-zinc-400">${msg.body}</div>
+        </div>
+      `).join("");
+    }
+
+    /* ============================================================
+       2. FIXED ADMIN MESSAGE SENDER SCRIPT (Production Ready)
+       ============================================================ */
+    (function initAdminMessageSender() {
+      if (document.getElementById("admin-msg-modal")) return;
+
+      const modalHTML = `
+        <div id="admin-msg-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.7); backdrop-filter:blur(4px); z-index:99999; align-items:center; justify-content:center; padding:16px;">
+          <div style="background:#18181b; color:#f4f4f5; width:100%; max-width:420px; border-radius:16px; padding:22px; border:1px solid #27272a; box-shadow:0 20px 25px -5px rgba(0,0,0,0.6);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+              <h3 style="margin:0; font-size:18px; font-weight:600;">📩 Admin Direct Message</h3>
+              <button id="adm-close-btn" style="background:none; border:none; color:#a1a1aa; font-size:22px; cursor:pointer; line-height:1;">&times;</button>
+            </div>
+
+            <div id="adm-status-box" style="display:none; padding:10px 12px; border-radius:10px; font-size:13px; margin-bottom:14px;"></div>
+
+            <form id="adm-msg-form" style="display:flex; flex-direction:column; gap:12px;">
+              <div>
+                <label style="display:block; font-size:12px; color:#a1a1aa; margin-bottom:4px;">Target Username</label>
+                <input id="adm-target" type="text" placeholder="e.g. rahul_01" required
+                  style="width:100%; box-sizing:border-box; padding:10px 12px; border-radius:10px; border:1px solid #3f3f46; background:#09090b; color:#fff; outline:none;" />
+              </div>
+
+              <div>
+                <label style="display:block; font-size:12px; color:#a1a1aa; margin-bottom:4px;">Message Title</label>
+                <input id="adm-title" type="text" value="⚠️ Warning from Admin" required
+                  style="width:100%; box-sizing:border-box; padding:10px 12px; border-radius:10px; border:1px solid #3f3f46; background:#09090b; color:#fff; outline:none;" />
+              </div>
+
+              <div>
+                <label style="display:block; font-size:12px; color:#a1a1aa; margin-bottom:4px;">Message Body</label>
+                <textarea id="adm-body" rows="3" required
+                  style="width:100%; box-sizing:border-box; padding:10px 12px; border-radius:10px; border:1px solid #3f3f46; background:#09090b; color:#fff; outline:none; resize:vertical;">Please follow the community rules.</textarea>
+              </div>
+
+              <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:6px;">
+                <button type="button" id="adm-cancel-btn"
+                  style="padding:9px 16px; border-radius:10px; border:1px solid #3f3f46; background:transparent; color:#e4e4e7; cursor:pointer; font-weight:500;">
+                  Cancel
+                </button>
+                <button type="submit" id="adm-send-btn"
+                  style="padding:9px 18px; border-radius:10px; border:none; background:#2563eb; color:#fff; cursor:pointer; font-weight:600;">
+                  Send Message
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+
+      document.body.insertAdjacentHTML("beforeend", modalHTML);
+
+      const modal = document.getElementById("admin-msg-modal");
+      const form = document.getElementById("adm-msg-form");
+      const statusBox = document.getElementById("adm-status-box");
+      const targetInput = document.getElementById("adm-target");
+      const titleInput = document.getElementById("adm-title");
+      const bodyInput = document.getElementById("adm-body");
+      const sendBtn = document.getElementById("adm-send-btn");
+      const closeBtn = document.getElementById("adm-close-btn");
+      const cancelBtn = document.getElementById("adm-cancel-btn");
+
+      function showStatus(message, isError = false) {
+        statusBox.textContent = message;
+        statusBox.style.display = "block";
+        statusBox.style.background = isError ? "rgba(239, 68, 68, 0.15)" : "rgba(34, 197, 94, 0.15)";
+        statusBox.style.color = isError ? "#fca5a5" : "#86efac";
+        statusBox.style.border = isError ? "1px solid rgba(239, 68, 68, 0.4)" : "1px solid rgba(34, 197, 94, 0.4)";
+      }
+
+      function openAdminSender() {
+        if (typeof state === "undefined" || !state.user) {
+          modal.style.display = "flex";
+          showStatus("⚠️ Pehle app mein login karo!", true);
+          return;
+        }
+
+        if (typeof sb === "undefined") {
+          modal.style.display = "flex";
+          showStatus("❌ Supabase client (`sb`) nahi mila!", true);
+          return;
+        }
+
+        const isAdmin = state.user.is_admin === true || state.user.role === "admin";
+        if (state.user.is_admin !== undefined && !isAdmin) {
+          modal.style.display = "flex";
+          showStatus("⛔ Access Denied: Sirf Admin message bhej sakte hain!", true);
+          return;
+        }
+
+        statusBox.style.display = "none";
+        modal.style.display = "flex";
+        targetInput.focus();
+      }
+
+      function closeModal() {
+        modal.style.display = "none";
+        statusBox.style.display = "none";
+        targetInput.value = "";
+      }
+
+      document.getElementById("trigger-modal-btn").addEventListener("click", openAdminSender);
+      closeBtn.addEventListener("click", closeModal);
+      cancelBtn.addEventListener("click", closeModal);
+      modal.addEventListener("click", (e) => {
+        if (e.target === modal) closeModal();
+      });
+
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && modal.style.display === "flex") {
+          closeModal();
+          return;
+        }
+
+        const isShortcut = (e.ctrlKey && e.altKey && e.key.toLowerCase() === "m") ||
+                           (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "m");
+
+        if (isShortcut) {
+          e.preventDefault();
+          e.stopPropagation();
+          openAdminSender();
+        }
+      });
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+
+        if (typeof state === "undefined" || !state.user || typeof sb === "undefined") {
+          showStatus("❌ Login ya Supabase connection missing hai.", true);
+          return;
+        }
+
+        const isAdmin = state.user.is_admin === true || state.user.role === "admin";
+        if (state.user.is_admin !== undefined && !isAdmin) {
+          showStatus("⛔ Access Denied: Sirf Admin message bhej sakte hain!", true);
+          return;
+        }
+
+        const target = targetInput.value.trim().toLowerCase().replace(/^@/, "");
+        const title = titleInput.value.trim();
+        const body = bodyInput.value.trim();
+
+        if (!target || !title || !body) {
+          showStatus("⚠️ Saare fields bharna zaroori hai.", true);
+          return;
+        }
+
+        try {
+          sendBtn.disabled = true;
+          sendBtn.textContent = "Sending...";
+
+          const { error } = await sb.from("mailbox").insert([
+            {
+              to_user: target,
+              from_user: state.user.username,
+              title: title,
+              body: body,
+              is_warning: title.toLowerCase().includes("warn"),
+              is_read: false,
+            },
+          ]);
+
+          if (error) throw error;
+
+          showStatus(`✅ Message bhej diya @${target} ko!`, false);
+          targetInput.value = "";
+
+          setTimeout(() => {
+            closeModal();
+          }, 1200);
+        } catch (err) {
+          const errMsg = err.message?.includes("row-level security")
+            ? "Supabase RLS Policy Error: 'mailbox' table mein INSERT allow karein."
+            : (err.message || "Unknown error");
+          showStatus(`❌ Failed: ${errMsg}`, true);
+        } finally {
+          sendBtn.disabled = false;
+          sendBtn.textContent = "Send Message";
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
